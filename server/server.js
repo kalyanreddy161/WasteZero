@@ -33,13 +33,27 @@ app.use(express.urlencoded({ extended: true }));
 // allow secure cookies behind proxies/load balancers
 app.set("trust proxy", 1);
 
-app.use(
-  cors({
-    origin: [process.env.CLIENT_URL, "http://localhost:5173", "http://localhost:5174"],
-    credentials: true,
-  })
-);
+const allowedOrigins = [
+  "https://waste-zero-psi.vercel.app",
+  "http://localhost:5173",
+  "http://localhost:5174"
+].filter(Boolean);
 
+app.use(cors({
+  origin: function (origin, callback) {
+    console.log("Incoming Origin:", origin);
+
+    if (!origin) return callback(null, true);
+
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    } else {
+      console.error("CORS BLOCKED:", origin);
+      return callback(new Error("Not allowed by CORS"));
+    }
+  },
+  credentials: true,
+}));
 /* ======================
    DATABASE
 ====================== */
