@@ -35,7 +35,7 @@ app.set("trust proxy", 1);
 
 app.use(
   cors({
-    origin: ["https://waste-zero-sigma.vercel.app", "http://localhost:5173", "http://localhost:5174"],
+    origin: [process.env.CLIENT_URL, "http://localhost:5173", "http://localhost:5174"],
     credentials: true,
   })
 );
@@ -103,7 +103,7 @@ const server = http.createServer(app);
 
 const io = new Server(server, {
   cors: {
-    origin: ["https://waste-zero-sigma.vercel.app","http://localhost:5173", "http://localhost:5174"],
+    origin: [process.env.CLIENT_URL, "http://localhost:5173", "http://localhost:5174"],
     credentials: true,
   },
 });
