@@ -1,0 +1,200 @@
+/* Sidebar container */
+.sidebar {
+  width: 260px;
+  height: 100vh;
+  background: var(--surface-primary);
+  border-right: 1px solid var(--border-color);
+  padding: 18px;
+  box-sizing: border-box;
+  position: relative;
+  /* ensure positioning context for indicator */
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Premium Scrollbar for Sidebar */
+.sidebar::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 10px;
+}
+
+.sidebar::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* Logo Container */
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  /* Space between icon and text */
+  margin: 10px 0 25px;
+  /* Adjusted margins */
+  padding-left: 5px;
+}
+
+/* IMPORTANT: This makes the animated logo visible */
+.logo lord-icon {
+  width: 50px;
+  /* Set explicit width */
+  height: 50px;
+  /* Set explicit height */
+}
+
+/* Fixed Logo Title Size */
+.logo-title {
+  font-weight: 800;
+  font-size: 24px;
+  /* Reduced from 40px to fit sidebar width */
+  color: var(--text-primary);
+  /* Matches your lord-icon primary color */
+  letter-spacing: -0.5px;
+  line-height: 1;
+}
+
+/* User box */
+.user-box {
+  padding: 10px 8px;
+  margin-bottom: 18px;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.user-role {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+  text-transform: uppercase;
+}
+
+.user-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.user-restricted-badge {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #c62828;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(198, 40, 40, 0.08);
+  border: 1px solid rgba(198, 40, 40, 0.2);
+  border-radius: 999px;
+  padding: 5px 10px;
+}
+
+.section {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 8px 0;
+}
+
+/* Navigation links */
+.nav-link {
+  display: flex;
+  /* IMPORTANT */
+  align-items: center;
+  /* vertical alignment */
+  gap: 10px;
+  /* space between icon & text */
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 15px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  position: relative;
+  z-index: 2;
+  /* keep links above the sliding background */
+}
+
+.nav-link:focus {
+  outline: none;
+}
+
+.nav-link.active {
+  color: #fff;
+}
+
+.nav-link:not(.active):hover {
+  background: var(--surface-hover);
+}
+
+/* sliding background indicator */
+.nav-indicator {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  background-color: #08C18A;
+  border-radius: 8px;
+  z-index: 1;
+  transition:
+    top 300ms cubic-bezier(.22, 1, .36, 1),
+    height 300ms cubic-bezier(.22, 1, .36, 1),
+    opacity 150ms ease;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.nav-indicator.visible {
+  opacity: 1;
+}
+
+/* when a nav link has full active color, keep text readable */
+.nav-link.active {
+  background: transparent;
+}
+
+/* Plain links */
+.link-plain {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  text-align: left;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 14px;
+  color: #111;
+  margin-bottom: 6px;
+}
+
+.link-plain.logout {
+  margin-top: 8px;
+}
+
+.nav-link.logout {
+  color: var(--danger);
+}
+
+.nav-link.logout:hover {
+  background: var(--surface-danger-soft);
+  color: var(--danger);
+}
+
+.nav-link.logout .nav-icon {
+  filter: invert(17%) sepia(94%) saturate(3184%) hue-rotate(345deg) brightness(90%) contrast(101%);
+}
+
+@media (max-width: 768px) {
+  .sidebar {
+    display: none;
+  }
+}
