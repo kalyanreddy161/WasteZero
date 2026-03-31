@@ -1,7 +1,7 @@
 const dns = require("dns");
 const nodemailer = require("nodemailer");
 
-// Force IPv4 (important for Gmail + ngrok + some ISPs)
+// Force IPv4 globally (extra safety)
 dns.setDefaultResultOrder("ipv4first");
 
 const {
@@ -11,7 +11,6 @@ const {
   SMTP_HOST,
   SMTP_PORT,
   SMTP_SECURE,
-  NODE_ENV,
 } = process.env;
 
 const MAIL_FROM = EMAIL_FROM || EMAIL_USER || "no-reply@wastezero.app";
@@ -31,27 +30,48 @@ const transporter = canSendEmail
       host: HOST,
       port: PORT,
       secure: SECURE,
+
       auth: {
         user: EMAIL_USER,
         pass: EMAIL_APP_PASSWORD,
       },
 
-      // Stability configs
       pool: true,
       maxConnections: 3,
       maxMessages: 50,
 
-      connectionTimeout: 10000,
-      socketTimeout: 10000,
-      greetingTimeout: 7000,
+      connectionTimeout: 20000,
+      socketTimeout: 20000,
+      greetingTimeout: 10000,
 
-      family: 4, // IPv4 only
-      tls: { minVersion: "TLSv1.2" },
+      // 🔥 FORCE IPv4 (critical fix)
+      family: 4,
+      lookup: (hostname, options, callback) => {
+        return dns.lookup(hostname, { family: 4 }, callback);
+      },
+
+      tls: {
+        minVersion: "TLSv1.2",
+        servername: "smtp.gmail.com",
+      },
+
+      requireTLS: true,
     })
   : null;
 
 if (!canSendEmail) {
   console.warn("[email] ❌ Missing EMAIL_USER or EMAIL_APP_PASSWORD");
+}
+
+// Optional: verify connection on startup
+if (transporter) {
+  transporter.verify((err, success) => {
+    if (err) {
+      console.error("[email] ❌ SMTP connection error:", err.message);
+    } else {
+      console.log("[email] ✅ SMTP server ready");
+    }
+  });
 }
 
 // ---------------- HELPERS ----------------
@@ -84,40 +104,29 @@ const buildEmailShell = ({ title, contentHtml, footerText }) => `
 `;
 
 // ---------------- CORE SEND ----------------
-const queueEmail = (mailOptions = {}) => {
+const sendEmail = async (mailOptions = {}) => {
   if (!transporter) {
-    console.warn("[email] ⚠️ Transport not configured. Skipping email.");
-    return { queued: false, reason: "missing_credentials" };
-  }
-
-  // 🚫 HARD BLOCK attachments
-  if (mailOptions.attachments) {
-    console.warn("[email] ⚠️ Attachments detected — removing for safety");
-    delete mailOptions.attachments;
+    console.error("[email] ❌ Transport not configured");
+    return { success: false, error: "missing_credentials" };
   }
 
   try {
-    const sendPromise = transporter.sendMail(mailOptions);
+    const info = await transporter.sendMail(mailOptions);
 
-    sendPromise
-      .then((info) => {
-        console.log(
-          `[email] ✅ Sent -> ${mailOptions.to} (${info.messageId || "message"})`
-        );
-      })
-      .catch((err) => {
-        console.error(`[email] ❌ Send failed -> ${mailOptions.to}`);
-        console.error(err.message || err);
-      });
+    console.log(
+      `[email] ✅ Sent -> ${mailOptions.to} (${info.messageId || "message"})`
+    );
 
-    return { queued: true };
+    return { success: true };
   } catch (err) {
-    console.error("[email] ❌ Enqueue failed:", err);
-    return { queued: false, reason: "enqueue_error" };
+    console.error(`[email] ❌ Send failed -> ${mailOptions.to}`);
+    console.error(err.message || err);
+
+    return { success: false, error: err.message };
   }
 };
 
-// ---------------- VERIFICATION ----------------
+// ---------------- VERIFICATION EMAIL ----------------
 async function sendVerificationEmail(userEmail) {
   const verificationCode = Math.floor(100000 + Math.random() * 900000);
 
@@ -146,35 +155,29 @@ async function sendVerificationEmail(userEmail) {
     }),
   };
 
-  queueEmail(mailOptions);
+  const result = await sendEmail(mailOptions);
+
+  if (!result.success) {
+    throw new Error("Failed to send verification email");
+  }
+
   return { otp: verificationCode };
 }
 
 // ---------------- GENERIC EMAIL ----------------
-function buildEmailHtml(title, text) {
-  const bodyHtml = String(text || "")
-    .split("\n")
-    .map((line) =>
-      line.trim()
-        ? `<p style="color:#555;">${escapeHtml(line)}</p>`
-        : `<div style="height:10px;"></div>`
-    )
-    .join("");
-
-  return buildEmailShell({
-    title,
-    contentHtml: bodyHtml,
+async function sendPlainEmail({ to, subject, text }) {
+  const html = buildEmailShell({
+    title: subject,
+    contentHtml: `<p style="color:#555;">${escapeHtml(text)}</p>`,
     footerText: "Sent via WasteZero",
   });
-}
 
-async function sendPlainEmail({ to, subject, text }) {
-  queueEmail({
+  return await sendEmail({
     from: `"WasteZero" <${MAIL_FROM}>`,
     to,
     subject,
     text,
-    html: buildEmailHtml(subject, text),
+    html,
   });
 }
 
