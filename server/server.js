@@ -35,6 +35,7 @@ app.set("trust proxy", 1);
 
 const allowedOrigins = [
   "https://waste-zero-psi.vercel.app",
+   "https://www.wastezero.me",
   "http://localhost:5173",
   "http://localhost:5174"
 ].filter(Boolean);
