@@ -327,7 +327,7 @@ exports.getAdminOverview = async (req, res) => {
       logs,
       totalLogs,
     ] = await Promise.all([
-      User.find({ role: { $ne: "admin" } })
+      User.find({ role: { $ne: "admin" }, isProfileCompleted: true })
         .select(
           "fullName username email role createdAt updatedAt accountStatus suspendedUntil suspensionReason restrictedUntil restrictionReason"
         )

@@ -283,7 +283,12 @@ function MessageRow({ msg, isSent, myId, onDelete, isLastSent, showNotification 
           <div className={`msg-content`}>
             <div
               className={`msg-bubble${hasAttachments && !msg.content ? " media-bubble" : ""}`}
-              style={hasAttachments && !msg.content ? { padding: 0, background: "none", boxShadow: "none" } : {}}
+              style={{
+                ...(hasAttachments && !msg.content
+                  ? { padding: 0, background: "none", boxShadow: "none" }
+                  : {}),
+                opacity: msg.status === "sending" ? 0.6 : 1,
+              }}
             >
               {/* Content */}
               {att?.type === "image" && (
@@ -388,7 +393,9 @@ function MessageRow({ msg, isSent, myId, onDelete, isLastSent, showNotification 
                 ? "seen"
                 : msg.status === "delivered"
                   ? "delivered"
-                  : "sent"}
+                  : msg.status === "sending"
+                    ? "sending..."
+                    : "sent"}
             </span>
           )}
         </div>
@@ -838,9 +845,44 @@ const Messages = () => {
 
       // Update messages cache if it's the open conversation
       queryClient.setQueryData(["messages", convId], (old = []) => {
-        const exists = (old || []).some((m) => String(m._id) === String(msg._id));
-        if (exists) return old || [];
-        return [...(old || []), msg];
+        const list = old || [];
+
+        // 1) exact match by server id
+        const idxById = list.findIndex((m) => String(m._id) === String(msg._id));
+        if (idxById !== -1) {
+          const copy = [...list];
+          copy[idxById] = { ...copy[idxById], ...msg };
+          return copy;
+        }
+
+        // 2) match by clientTempId if server echoes it back
+        if (msg.clientTempId) {
+          const idxTempId = list.findIndex((m) => String(m._id) === String(msg.clientTempId));
+          if (idxTempId !== -1) {
+            const copy = [...list];
+            copy[idxTempId] = { ...msg, status: msg.status || "sent" };
+            return copy;
+          }
+        }
+
+        // 3) replace matching optimistic message (same sender, content, attachment count) to avoid duplicates
+        const isMine = String(msg.sender_id?._id || msg.sender_id) === String(myId);
+        if (isMine) {
+          const tempIdx = list.findIndex((m) =>
+            m.status === "sending" &&
+            String(m.sender_id?._id || m.sender_id) === String(myId) &&
+            (m.content || "") === (msg.content || "") &&
+            (m.attachments?.length || 0) === (msg.attachments?.length || 0)
+          );
+          if (tempIdx !== -1) {
+            const copy = [...list];
+            copy[tempIdx] = { ...msg, status: msg.status || "sent" };
+            return copy;
+          }
+        }
+
+        // 3) otherwise append
+        return [...list, msg];
       });
 
       try {
@@ -972,7 +1014,7 @@ const Messages = () => {
       socket.off("stop-typing", onStopTyping);
       socket.off("conversation-created", onConversationCreated);
     };
-  }, [queryClient, activeConv?._id]);
+  }, [queryClient, activeConv?._id, myId]);
 
   // Group conversations deprecated — no room joins required.
 
@@ -1147,11 +1189,24 @@ const Messages = () => {
       ]
       : [];
 
+    const tempId = `temp-${Date.now()}`;
+    const convKey = activeConv._id;
+    const optimisticMessage = {
+      _id: tempId,
+      conversationId: convKey,
+      content: inputText.trim(),
+      attachments,
+      sender_id: myId,
+      timestamp: Date.now(),
+      status: "sending",
+    };
+
     const payload = {
       conversationId: activeConv?._id,
       content: inputText.trim(),
       attachments,
       receiverId: activeConv?.otherUserId || undefined,
+      clientTempId: tempId,
     };
 
     shouldScrollRef.current = true;
@@ -1175,9 +1230,43 @@ const Messages = () => {
         });
       }
     } catch (e) { }
+
+    // Optimistically add the message so it shows instantly.
+    try {
+      queryClient.setQueryData(["messages", activeConv?._id], (old = []) => [...(old || []), optimisticMessage]);
+
+      // Update conversations list preview immediately
+      queryClient.setQueryData(["conversations"], (old = []) =>
+        (old || [])
+          .map((c) =>
+            String(c._id) === String(activeConv._id)
+              ? {
+                ...c,
+                lastMessage: {
+                  content: optimisticMessage.content || (attachments[0]?.type === "image"
+                    ? "Photo"
+                    : attachments[0]?.type === "audio"
+                      ? "Audio"
+                      : attachments[0]?.type
+                        ? "File"
+                        : ""),
+                  timestamp: optimisticMessage.timestamp,
+                },
+                updatedAt: optimisticMessage.timestamp,
+              }
+              : c
+          )
+          .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+      );
+    } catch (e) { }
+
     socket.emit("send-message", payload, (response) => {
       if (response?.error) {
         showNotification("Message could not be sent", "error");
+        // mark optimistic message as failed
+        queryClient.setQueryData(["messages", activeConv?._id], (old = []) =>
+          (old || []).map((m) => (String(m._id) === String(tempId) ? { ...m, status: "failed" } : m))
+        );
         return;
       }
 
@@ -1185,36 +1274,48 @@ const Messages = () => {
       // the new conversationId alongside the message. Use that when updating
       // caches and active conversation state.
       const convId = response?.conversationId || activeConv?._id;
-      if (response?.message) {
-        if (convId) {
-          // ensure activeConv has the real _id if it was created
-          if (!activeConv?._id) setActiveConv((prev) => ({ ...(prev || {}), _id: convId }));
+      const serverMessage = response?.message;
+      const pendingKey = !activeConv?._id ? `pending-${String(activeConv?.otherUserId || "")}` : null;
 
-          queryClient.setQueryData(["messages", convId], (old = []) => {
-            const exists = (old || []).some((m) => String(m._id) === String(response.message._id));
-            if (exists) return old || [];
-            return [...(old || []), response.message];
-          });
+      if (convId) {
+        if (!activeConv?._id) setActiveConv((prev) => ({ ...(prev || {}), _id: convId }));
+      }
 
-          // Refresh conversations list so the new conversation appears
-          refetchConvs();
+      if (serverMessage && convId) {
+        queryClient.setQueryData(["messages", convId], (old = []) => {
+          const list = old || [];
+          const idxTemp = list.findIndex((m) => String(m._id) === String(tempId));
+          if (idxTemp !== -1) {
+            const copy = [...list];
+            copy[idxTemp] = { ...serverMessage, status: serverMessage.status || "sent" };
+            return copy;
+          }
+          const exists = list.some((m) => String(m._id) === String(serverMessage._id));
+          if (exists) return list;
+          return [...list, { ...serverMessage, status: serverMessage.status || "sent" }];
+        });
 
-          // Clear any manual separator we added for this conv + date
-          try {
-            const nowDate = stripDate(response.message.timestamp || Date.now());
-            setManualSeparators((prev) => {
-              if (!prev) return prev;
-              const copy = { ...prev };
-              const set = copy[convId] ? new Set(Array.from(copy[convId])) : null;
+        // Refresh conversations list so the new conversation appears
+        refetchConvs();
+
+        // Clear any manual separator we added for this conv + date
+        try {
+          const nowDate = stripDate(serverMessage.timestamp || Date.now());
+          setManualSeparators((prev) => {
+            if (!prev) return prev;
+            const copy = { ...prev };
+            const deleteFrom = [convId, pendingKey].filter(Boolean);
+            for (const key of deleteFrom) {
+              const set = copy[key] ? new Set(Array.from(copy[key])) : null;
               if (set && set.has(nowDate)) {
                 set.delete(nowDate);
-                if (set.size === 0) delete copy[convId];
-                else copy[convId] = set;
+                if (set.size === 0) delete copy[key];
+                else copy[key] = set;
               }
-              return copy;
-            });
-          } catch (e) { }
-        }
+            }
+            return copy;
+          });
+        } catch (e) { }
       }
     });
 
@@ -1228,7 +1329,7 @@ const Messages = () => {
       conversationId: activeConv._id,
       receiverId: activeConv.otherUserId,
     });
-  }, [activeConv, inputText, attachmentPending, queryClient]);
+  }, [activeConv, inputText, attachmentPending, queryClient, messages, myId, refetchConvs]);
 
   /* ────────── Delete message ────────── */
   const handleDelete = useCallback(
