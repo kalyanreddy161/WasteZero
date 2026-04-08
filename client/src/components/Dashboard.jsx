@@ -12,6 +12,11 @@ import completeIcon from "../assets/icons/complete.svg";
 import pickupIcon from "../assets/icons/pickup.svg";
 import co2Icon from "../assets/icons/co2saved.svg";
 import useIsMobile from "../Services/useIsMobile";
+import {
+  getStoredNearbyPreference,
+  NEARBY_PREF_QUERY_KEY,
+  sortOpportunitiesByPreference,
+} from "../Services/opportunityPreference";
 
 const StandardDashboard = ({ me }) => {
   const [previewOpps, setPreviewOpps] = useState([]);
@@ -76,14 +81,21 @@ const StandardDashboard = ({ me }) => {
     refetchOnMount: false,
     refetchOnReconnect: false,
   });
+  const { data: nearbyPref = false } = useQuery({
+    queryKey: NEARBY_PREF_QUERY_KEY,
+    queryFn: () => Promise.resolve(getStoredNearbyPreference()),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
 
   useEffect(() => {
     if (!cachedOpportunities || !Array.isArray(cachedOpportunities)) {
       setPreviewOpps([]);
       return;
     }
-    setPreviewOpps(cachedOpportunities.slice(0, 8));
-  }, [cachedOpportunities]);
+    const ordered = sortOpportunitiesByPreference(cachedOpportunities, me, nearbyPref);
+    setPreviewOpps(ordered.slice(0, 8));
+  }, [cachedOpportunities, me, nearbyPref]);
 
   // Calculate active opportunities count (status: "open" or "in-progress")
   const calculateActiveOpportunitiesCount = (opportunities) => {

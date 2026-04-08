@@ -440,6 +440,13 @@
     padding-bottom: 20px;
   }
 
+  .help-hero,
+  .help-topic,
+  .help-feedback-section {
+    border-radius: 18px;
+    box-shadow: var(--shadow-soft);
+  }
+
   .help-topic-toggle {
     align-items: flex-start;
   }
@@ -451,6 +458,11 @@
   .help-topic-toggle h3,
   .help-flow-card h4 {
     font-size: 20px;
+  }
+
+  .help-flow-card {
+    grid-template-columns: 1fr;
+    gap: 12px;
   }
 
   .help-flow-node {

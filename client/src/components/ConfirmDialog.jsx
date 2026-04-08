@@ -89,12 +89,14 @@ export default function ConfirmDialog({
         zIndex: 9999,
         opacity: isVisible ? 1 : 0,
         transition: "opacity 220ms ease",
+        overflowY: "auto",
       }}
     >
       <div
         onClick={(event) => event.stopPropagation()}
         style={{
           width: "min(520px, 100%)",
+          maxHeight: "calc(100vh - 48px)",
           background: "linear-gradient(180deg, var(--surface-primary), var(--surface-secondary))",
           borderRadius: "28px",
           border: "1px solid var(--border-color)",
@@ -103,6 +105,8 @@ export default function ConfirmDialog({
           transform: isVisible ? "scale(1)" : "scale(0)",
           opacity: isVisible ? 1 : 0,
           transition: "transform 220ms cubic-bezier(.2,.85,.32,1.1), opacity 220ms ease",
+          display: "flex",
+          flexDirection: "column",
         }}
       >
         <div
@@ -110,6 +114,7 @@ export default function ConfirmDialog({
             padding: "28px 28px 24px",
             display: "grid",
             gap: "22px",
+            overflowY: "auto",
           }}
         >
           <div

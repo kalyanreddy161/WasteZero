@@ -7,6 +7,11 @@ import ActionButton from "./ActionButton";
 import "../styles/NavbarComponents-styles/MyProfile.css";
 import { useMe, API_BASE } from "../Services/useMe";
 import useIsMobile from "../Services/useIsMobile";
+import ConfirmDialog from "./ConfirmDialog";
+import {
+  NEARBY_PREF_QUERY_KEY,
+  setStoredNearbyPreference,
+} from "../Services/opportunityPreference";
 
 const MyProfile = () => {
   const [active, setActive] = useState("profile");
@@ -38,6 +43,7 @@ const MyProfile = () => {
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const queryClient = useQueryClient();
   const _msgTimers = useRef([]);
+  const [useLocationPromptOpen, setUseLocationPromptOpen] = useState(false);
 
   const resetEditProcess = () => {
     setOtpSent(false);
@@ -228,6 +234,7 @@ const MyProfile = () => {
   };
 
   const handleUpdateProfile = async () => {
+    const addingFirstLocation = !dbHasLocation && location && Array.isArray(location.coordinates) && location.coordinates.length === 2;
     setIsLoading(true);
     try {
       const body = { fullName, skills: skills.split(",").map((s) => s.trim()).filter(Boolean), bio };
@@ -249,6 +256,9 @@ const MyProfile = () => {
         }
         resetEditProcess();
         setEditing(false);
+        if (addingFirstLocation) {
+          setUseLocationPromptOpen(true);
+        }
       } else {
         showMessage(data.message || "Failed to update profile", "error");
       }
@@ -687,6 +697,20 @@ const MyProfile = () => {
         onChoose={handleChooseLocation}
       />
       {message && <MessageBox message={message.text} type={message.type} closing={message.closing} />}
+      <ConfirmDialog
+        open={useLocationPromptOpen}
+        title="Use this location?"
+        message="Use this location to show opportunities near by you."
+        confirmLabel="Use it"
+        cancelLabel="Cancel"
+        onConfirm={() => {
+          const normalized = setStoredNearbyPreference(true);
+          queryClient.setQueryData(NEARBY_PREF_QUERY_KEY, normalized);
+          setUseLocationPromptOpen(false);
+          showMessage("Nearby opportunities enabled.", "success");
+        }}
+        onCancel={() => setUseLocationPromptOpen(false)}
+      />
     </div>
   );
 };

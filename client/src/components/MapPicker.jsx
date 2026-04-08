@@ -12,6 +12,7 @@ const overlayStyle = {
   justifyContent: "center",
   background: "var(--overlay-scrim)",
   zIndex: 9999,
+  overflowY: "auto",
 };
 
 const modalStyle = {
@@ -328,14 +329,16 @@ const MapPicker = ({ open, initial, onCancel, onChoose, readOnly, embedded }) =>
   const overlayDynamicStyle = {
     ...overlayStyle,
     alignItems: isSmallScreen ? "flex-start" : overlayStyle.alignItems,
-    padding: isSmallScreen ? "10px 10px calc(var(--mobile-nav-height) + 10px)" : "0",
+    padding: isSmallScreen ? "12px 10px calc(var(--mobile-nav-height) + 12px)" : "0",
   };
 
   const modalDynamicStyle = {
     ...modalStyle,
     width: isSmallScreen ? "100vw" : modalStyle.width,
-    height: isSmallScreen ? "calc(100vh - var(--topbar-height) - 6px)" : modalStyle.height,
-    borderRadius: isSmallScreen ? 0 : modalStyle.borderRadius,
+    maxWidth: "1080px",
+    height: isSmallScreen ? "calc(100vh - 12px)" : modalStyle.height,
+    maxHeight: "calc(100vh - 12px)",
+    borderRadius: isSmallScreen ? 10 : modalStyle.borderRadius,
   };
 
   const controlsDynamicStyle = isSmallScreen
@@ -353,9 +356,6 @@ const MapPicker = ({ open, initial, onCancel, onChoose, readOnly, embedded }) =>
     <div style={overlayDynamicStyle}>
       <div style={modalDynamicStyle}>
         <div style={{ ...headerStyle, justifyContent: "space-between" }}>
-          <ActionButton type="button" icon="back" tone="neutral" size="sm" minWidth={132} onClick={onCancel}>
-            Back
-          </ActionButton>
           <div style={{ flex: 1, textAlign: "center", fontWeight: 600, fontSize: "18px" }}>
             {readOnly ? "View Location" : "Select Location"}
           </div>
@@ -417,9 +417,6 @@ const MapPicker = ({ open, initial, onCancel, onChoose, readOnly, embedded }) =>
                   : "Click on map to choose location"}
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                <ActionButton type="button" icon="close" tone="neutral" size="sm" minWidth={136} onClick={onCancel}>
-                  Cancel
-                </ActionButton>
                 <ActionButton type="button" icon="location" tone="primary" minWidth={240} onClick={doProceed} disabled={!selected}>
                   Proceed with this location
                 </ActionButton>

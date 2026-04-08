@@ -126,7 +126,8 @@ function DateSeparator({ label }) {
    ChatItem
 ───────────────────────────────────────────── */
 function ChatItem({ conv, isActive, onClick, onlineUsers, typingUsers }) {
-  const isOnline = onlineUsers.has(conv.otherUserId);
+  const otherId = conv.otherUserId && conv.otherUserId._id ? conv.otherUserId._id : conv.otherUserId;
+  const isOnline = onlineUsers.has(String(otherId));
   const preview =
     getStructuredMessageSubject(conv.lastMessage?.content || "") ||
     conv.lastMessage?.content ||
@@ -555,6 +556,7 @@ const Messages = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
 
   const [activeConv, setActiveConv] = useState(null); // full conversation object
   const [mobileView, setMobileView] = useState("split"); // list | chat | split (desktop)
@@ -578,6 +580,7 @@ const Messages = () => {
     document.documentElement.classList.contains("dark") ? EmojiTheme.DARK : EmojiTheme.LIGHT
   );
   const typingTimer = useRef(null);
+  const lastTypingEmitRef = useRef(0);
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -593,11 +596,22 @@ const Messages = () => {
 
   // Announce presence: user is viewing the Messages page
   useEffect(() => {
+    const requestPresenceSync = () => {
+      try {
+        socket.emit("presence:sync:request");
+        // fallback for older server names
+        socket.emit("who-is-online");
+      } catch (e) { }
+    };
+
     try {
       socket.emit("presence:in-messages", true);
+      requestPresenceSync();
       window.__IN_MESSAGES = true;
     } catch (e) { }
+    socket.on("connect", requestPresenceSync);
     return () => {
+      socket.off("connect", requestPresenceSync);
       try {
         socket.emit("presence:in-messages", false);
         window.__IN_MESSAGES = false;
@@ -632,6 +646,42 @@ const Messages = () => {
     const nextView = activeConv ? "chat" : "list";
     if (mobileView !== nextView) setMobileView(nextView);
   }, [isMobile, activeConv, mobileView]);
+
+  // Detect mobile keyboard visibility to adjust layout (hide nav/topbar and lift input)
+  useEffect(() => {
+    if (!isMobile) {
+      setIsKeyboardOpen(false);
+      document.body.classList.remove("msg-keyboard-open");
+      return;
+    }
+
+    const viewport = window.visualViewport;
+    const baselineRef = { current: viewport ? viewport.height : window.innerHeight };
+
+    const handleViewportChange = () => {
+      const current = viewport ? viewport.height : window.innerHeight;
+      const diff = baselineRef.current - current;
+      const open = diff > 120; // threshold to infer keyboard
+      setIsKeyboardOpen(open);
+      document.body.classList.toggle("msg-keyboard-open", open);
+    };
+
+    handleViewportChange();
+    if (viewport) {
+      viewport.addEventListener("resize", handleViewportChange);
+      viewport.addEventListener("scroll", handleViewportChange);
+    }
+    window.addEventListener("resize", handleViewportChange);
+
+    return () => {
+      if (viewport) {
+        viewport.removeEventListener("resize", handleViewportChange);
+        viewport.removeEventListener("scroll", handleViewportChange);
+      }
+      window.removeEventListener("resize", handleViewportChange);
+      document.body.classList.remove("msg-keyboard-open");
+    };
+  }, [isMobile]);
 
   useEffect(() => {
     const handleThemeChange = () => {
@@ -678,7 +728,7 @@ const Messages = () => {
   }, [activeConv && activeConv._id]);
 
   /* ────────── React Query: Conversations ────────── */
-  const { data: conversations = [], refetch: refetchConvs } = useQuery({
+  const { data: conversations = [], refetch: refetchConvs, isLoading: conversationsLoading } = useQuery({
     queryKey: ["conversations"],
     queryFn: () => fetcher(`${API}/conversations`),
     staleTime: 30_000,
@@ -720,7 +770,7 @@ const Messages = () => {
   const messages = data || [];
 
   /* ────────── User Search ────────── */
-  const { data: searchResults = [] } = useQuery({
+  const { data: searchResults = [], isFetching: searchingUsers } = useQuery({
     queryKey: ["userSearch", searchQuery],
     queryFn: () =>
       !isAdmin && searchQuery.trim().length >= 1
@@ -963,6 +1013,11 @@ const Messages = () => {
         s.delete(String(userId));
         return s;
       });
+    const onPresenceSync = ({ userIds, users }) => {
+      const list = Array.isArray(userIds) ? userIds : Array.isArray(users) ? users : null;
+      if (!list) return;
+      setOnlineUsers(new Set(list.map((u) => String(u))));
+    };
 
     /* new conversation created for me (recipient) — add to conversations */
     const onConversationCreated = ({ conversation }) => {
@@ -999,6 +1054,8 @@ const Messages = () => {
     socket.on("message-deleted", onDeleted);
     socket.on("user-online", onOnline);
     socket.on("user-offline", onOffline);
+    socket.on("presence:sync", onPresenceSync);
+    socket.on("online-users", onPresenceSync); // backward compat
     socket.on("typing", onTyping);
     socket.on("stop-typing", onStopTyping);
     socket.on("conversation-created", onConversationCreated);
@@ -1010,6 +1067,8 @@ const Messages = () => {
       socket.off("message-deleted", onDeleted);
       socket.off("user-online", onOnline);
       socket.off("user-offline", onOffline);
+      socket.off("presence:sync", onPresenceSync);
+      socket.off("online-users", onPresenceSync);
       socket.off("typing", onTyping);
       socket.off("stop-typing", onStopTyping);
       socket.off("conversation-created", onConversationCreated);
@@ -1061,14 +1120,18 @@ const Messages = () => {
     // Auto-resize
     syncTextareaHeight();
 
-    if (!activeConv) return;
+    if (!activeConv || !activeConv._id) return;
 
-    if (!isTyping) {
-      setIsTyping(true);
+    const now = Date.now();
+    if (now - (lastTypingEmitRef.current || 0) > 300) {
       socket.emit("typing", {
         conversationId: activeConv._id,
         receiverId: activeConv.otherUserId,
       });
+      lastTypingEmitRef.current = now;
+    }
+    if (!isTyping) {
+      setIsTyping(true);
     }
 
     clearTimeout(typingTimer.current);
@@ -1144,6 +1207,23 @@ const Messages = () => {
       return;
     }
 
+    const inferType = (f) => {
+      if (!f || !f.type) return "file";
+      if (f.type.startsWith("image/")) return "image";
+      if (f.type.startsWith("audio/")) return "audio";
+      return "file";
+    };
+
+    // Show local preview immediately (helps mobile)
+    const tempUrl = URL.createObjectURL(file);
+    setAttachmentPending({
+      url: tempUrl,
+      fileName: file.name,
+      fileType: inferType(file),
+      size: file.size,
+      uploading: true,
+    });
+
     setUploading(true);
     try {
       const fd = new FormData();
@@ -1164,8 +1244,10 @@ const Messages = () => {
         fileName: data.fileName,
         fileType: data.fileType,
         size: data.size,
+        uploading: false,
       });
     } catch (err) {
+      setAttachmentPending(null);
       alert("Upload failed");
     } finally {
       setUploading(false);
@@ -1380,9 +1462,10 @@ const Messages = () => {
     try {
       const openId = location && location.state && (location.state.openConversationId || location.state.openConversation);
       const openOtherUserId = location && location.state && location.state.openConversationOtherUserId;
-      const requestKey = `${location.key || "messages"}:${openId || ""}:${openOtherUserId || ""}`;
+      const pendingMessageId = location && location.state && location.state.pendingMessageId;
+      const requestKey = `${location.key || "messages"}:${openId || ""}:${openOtherUserId || ""}:${pendingMessageId || ""}`;
 
-      if (!openId && !openOtherUserId) {
+      if (!openId && !openOtherUserId && !pendingMessageId) {
         handledRouteOpenRef.current = "";
         return;
       }
@@ -1437,6 +1520,33 @@ const Messages = () => {
         finalizeRouteOpen(conv);
         return;
       }
+
+      if (pendingMessageId) {
+        // Fetch the message to determine its conversation, then open that chat.
+        (async () => {
+          try {
+            const res = await fetch(`${API}/messages/${pendingMessageId}`, { credentials: "include" });
+            if (res.ok) {
+              const msg = await res.json();
+              const convId = msg.conversationId;
+              if (convId) {
+                const found = (conversations || []).find((c) => String(c._id) === String(convId));
+                if (found) {
+                  finalizeRouteOpen(found);
+                  return;
+                }
+                await refetchConvs();
+                const list = queryClient.getQueryData(["conversations"]) || [];
+                const f = list.find((c) => String(c._id) === String(convId));
+                if (f) {
+                  finalizeRouteOpen(f);
+                  return;
+                }
+              }
+            }
+          } catch (e) { }
+        })();
+      }
     } catch (e) { }
   }, [conversations, location.key, location.state, refetchConvs, queryClient, navigate]);
 
@@ -1444,7 +1554,7 @@ const Messages = () => {
   const showChat = !isMobile || mobileView !== "list";
 
   return (
-    <div className={`msg-page ${isMobile ? "msg-page-mobile" : ""}`}>
+    <div className={`msg-page ${isMobile ? "msg-page-mobile" : ""} ${isKeyboardOpen ? "keyboard-open" : ""}`}>
       {notification.open && (
         <MessageBox message={notification.message} type={notification.type} closing={notification.closing} />
       )}
@@ -1505,18 +1615,25 @@ const Messages = () => {
             </div>
 
             <div className="msg-search-results">
-              {!searchQuery && (
+              {searchingUsers && (
+                <div className="msg-list-skeleton">
+                  {[...Array(5)].map((_, idx) => (
+                    <div key={idx} className="msg-skeleton" style={{ height: 54, borderRadius: 14 }} />
+                  ))}
+                </div>
+              )}
+              {!searchingUsers && !searchQuery && (
                 <div className="msg-search-empty">
                   <SearchIcon />
                   <p>Search for a user to start chatting</p>
                 </div>
               )}
-              {searchQuery && searchResults.length === 0 && (
+              {!searchingUsers && searchQuery && searchResults.length === 0 && (
                 <div className="msg-search-empty">
                   <p>No users found for "{searchQuery}"</p>
                 </div>
               )}
-              {searchResults.map((user) => (
+              {!searchingUsers && searchResults.map((user) => (
                 <div
                   key={user._id}
                   className="msg-chat-item"
@@ -1542,20 +1659,30 @@ const Messages = () => {
           /* ─── Chat List ─── */
           <>
             <div className="msg-chat-list">
-              {conversations.map((conv) => (
-                <ChatItem
-                  key={conv._id}
-                  conv={conv}
-                  isActive={activeConv?._id === conv._id}
-                  onClick={handleSelectConv}
-                  onlineUsers={onlineUsers}
-                  typingUsers={typingUsers}
-                />
-              ))}
-              {conversations.length === 0 && (
-                <div className="msg-search-empty">
-                  <p>{isAdmin ? "User reports will appear here." : "No conversations yet. Start one!"}</p>
+              {conversationsLoading ? (
+                <div className="msg-list-skeleton">
+                  {[...Array(6)].map((_, idx) => (
+                    <div key={idx} className="msg-skeleton" style={{ height: 56, borderRadius: 14 }} />
+                  ))}
                 </div>
+              ) : (
+                <>
+                  {conversations.map((conv) => (
+                    <ChatItem
+                      key={conv._id}
+                      conv={conv}
+                      isActive={activeConv?._id === conv._id}
+                      onClick={handleSelectConv}
+                      onlineUsers={onlineUsers}
+                      typingUsers={typingUsers}
+                    />
+                  ))}
+                  {conversations.length === 0 && (
+                    <div className="msg-search-empty">
+                      <p>{isAdmin ? "User reports will appear here." : "No conversations yet. Start one!"}</p>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -1607,7 +1734,7 @@ const Messages = () => {
                 <div className="header-status">
                   {activeConv.type === "group"
                     ? "Group Chat"
-                    : onlineUsers.has(String(activeConv.otherUserId))
+                    : onlineUsers.has(String(activeConv.otherUserId && activeConv.otherUserId._id ? activeConv.otherUserId._id : activeConv.otherUserId))
                       ? "● Online"
                       : ""}
                 </div>
@@ -1639,8 +1766,6 @@ const Messages = () => {
 
             {/* ─── Messages Area ─── */}
             <div className="msg-messages-area">
-
-
               {
                 (() => {
                   const nodes = [];
@@ -1694,7 +1819,7 @@ const Messages = () => {
               {/* Typing indicator */}
               {typingUsers[activeConv._id] && (
                 <div className="msg-row received">
-                  <div className="msg-row-avatar">…</div>
+                  <div className="msg-row-avatar">...</div>
                   <div className="msg-bubble-wrap">
                     <div className="msg-bubble" >
                       <TypingLoader />
@@ -1710,13 +1835,23 @@ const Messages = () => {
             {attachmentPending && (
               <div
                 style={{
-                  padding: "6px 16px",
+                  padding: "8px 16px",
                   background: "var(--surface-accent)",
                   borderTop: "1px solid var(--border-accent)",
                   display: "flex",
                   alignItems: "center",
                   gap: 10,
                   fontSize: 13,
+                  position: isMobile ? "fixed" : "sticky",
+                  bottom: isMobile
+                    ? "calc(var(--mobile-nav-height) + var(--msg-input-height) + 8px)"
+                    : "calc(var(--msg-input-height) + 10px)",
+                  left: isMobile ? "12px" : undefined,
+                  right: isMobile ? "12px" : undefined,
+                  borderRadius: isMobile ? 14 : 0,
+                  boxShadow: isMobile ? "var(--shadow-medium)" : "none",
+                  zIndex: isMobile ? 12 : 16,
+                  opacity: attachmentPending.uploading ? 0.9 : 1,
                 }}
               >
                 {attachmentPending.fileType === "image" ? (
@@ -1724,7 +1859,7 @@ const Messages = () => {
                     <img
                       src={attachmentPending.url}
                       alt="preview"
-                      style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 6 }}
+                      style={{ width: 44, height: 44, objectFit: "cover", borderRadius: 6 }}
                     />
                     {attachmentPending.fileName}
                   </>
@@ -1733,6 +1868,9 @@ const Messages = () => {
                     <DocIcon />
                     {attachmentPending.fileName}
                   </>
+                )}
+                {attachmentPending.uploading && (
+                  <span className="msg-upload-spinner" aria-label="Uploading" />
                 )}
                 <button
                   onClick={() => setAttachmentPending(null)}

@@ -113,7 +113,8 @@ exports.getMessages = async (req, res) => {
         const userId = req.session.user.id;
         const { conversationId } = req.query;
 
-        if (!conversationId) {
+        // Guard against literal strings like "undefined" or "null" sent by the client
+        if (!conversationId || (typeof conversationId === 'string' && (conversationId.trim() === '' || conversationId === 'undefined' || conversationId === 'null'))) {
             return res.status(400).json({ message: "conversationId is required" });
         }
 

@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { API_BASE, useMe } from "../Services/useMe";
 import pushService from "../Services/pushService";
 import socket from "../Services/socket";
 import MessageBox from "./MessageBox";
 import ActionButton from "./ActionButton";
+import ConfirmDialog from "./ConfirmDialog";
 import {
   getAvailableAdminYears,
   getStoredAdminDashboardYear,
@@ -19,12 +20,25 @@ import {
   syncThemeWithStorage,
   syncThemeWithSystemPreference,
 } from "../Services/theme";
+import {
+  getStoredNearbyPreference,
+  hasUserLocation,
+  NEARBY_PREF_QUERY_KEY,
+  setStoredNearbyPreference,
+  syncNearbyPreferenceWithStorage,
+} from "../Services/opportunityPreference";
 import "../styles/NavbarComponents-styles/Settings.css";
 
 const Settings = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: me } = useMe();
+  const { data: nearbyPref = false } = useQuery({
+    queryKey: NEARBY_PREF_QUERY_KEY,
+    queryFn: () => Promise.resolve(getStoredNearbyPreference()),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
   const initialYear = getStoredAdminDashboardYear();
   const [savedYear, setSavedYear] = useState(initialYear);
   const [draftYear, setDraftYear] = useState(initialYear);
@@ -34,11 +48,12 @@ const Settings = () => {
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
-  const [pushEnabled, setPushEnabled] = useState(() => typeof Notification !== "undefined" && Notification.permission === "granted");
+  const [locationPromptOpen, setLocationPromptOpen] = useState(false);
   const availableYears = getAvailableAdminYears();
   const isAdmin = me?.role === "admin";
   const hasYearChanges = draftYear !== savedYear;
   const isDarkMode = theme === DARK_THEME;
+  const userHasLocation = hasUserLocation(me);
 
   useEffect(() => {
     const cleanupSystemTheme = syncThemeWithSystemPreference(setTheme);
@@ -50,6 +65,14 @@ const Settings = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (queryClient.getQueryData(NEARBY_PREF_QUERY_KEY) === undefined) {
+      queryClient.setQueryData(NEARBY_PREF_QUERY_KEY, getStoredNearbyPreference());
+    }
+    const cleanup = syncNearbyPreferenceWithStorage(queryClient);
+    return cleanup;
+  }, [queryClient]);
+
   const handleSaveAdminYear = () => {
     const nextYear = setStoredAdminDashboardYear(draftYear);
     setSavedYear(nextYear);
@@ -59,6 +82,29 @@ const Settings = () => {
   const handleThemeToggle = (event) => {
     const nextTheme = event.target.checked ? DARK_THEME : LIGHT_THEME;
     setTheme(setThemePreference(nextTheme));
+  };
+
+  const applyNearbyPreference = (value) => {
+    const normalized = setStoredNearbyPreference(value);
+    queryClient.setQueryData(NEARBY_PREF_QUERY_KEY, normalized);
+    showMessage(
+      normalized
+        ? "Nearby opportunities will show first on Dashboard and Opportunities."
+        : "Opportunities will now use default ordering."
+    );
+  };
+
+  const handleNearbyToggle = (event) => {
+    const next = event.target.checked;
+    if (next) {
+      if (!userHasLocation) {
+        setLocationPromptOpen(true);
+        return;
+      }
+      applyNearbyPreference(true);
+    } else {
+      applyNearbyPreference(false);
+    }
   };
 
   const showMessage = (message, type = "info", duration = 3200) => {
@@ -151,52 +197,27 @@ const Settings = () => {
 
         <div className="settings-card">
           <div>
-            <h3>Notifications</h3>
-            <p>Turn on browser notifications for new messages and updates.</p>
+            <h3>Opportunities</h3>
+            <p>Control how opportunities are ordered across Dashboard and Opportunities pages.</p>
           </div>
           <label className="settings-toggle-row">
-            <span>Browser notifications</span>
+            <span>Show nearby opportunities first</span>
             <input
               className="settings-theme-toggle"
               type="checkbox"
               role="switch"
-              aria-label="Toggle browser notifications"
-              checked={pushEnabled}
-              onChange={async (e) => {
-                const next = e.target.checked;
-                if (!next) {
-                  setPushEnabled(false);
-                  return;
-                }
-                if (typeof Notification === "undefined") {
-                  showMessage("Notifications are not supported on this browser.", "error");
-                  setPushEnabled(false);
-                  return;
-                }
-                try {
-                  const permission = await Notification.requestPermission();
-                  if (permission === "granted") {
-                    try {
-                      await pushService.subscribePush();
-                      setPushEnabled(true);
-                      showMessage("Notifications enabled", "success");
-                    } catch (err) {
-                      setPushEnabled(false);
-                      showMessage("Failed to enable notifications", "error");
-                    }
-                  } else {
-                    setPushEnabled(false);
-                    showMessage("Please allow notifications in your browser", "error");
-                  }
-                } catch (err) {
-                  setPushEnabled(false);
-                  showMessage("Notification permission request blocked", "error");
-                }
-              }}
+              aria-label="Toggle nearby opportunities first"
+              checked={Boolean(nearbyPref)}
+              onChange={handleNearbyToggle}
             />
           </label>
+          {!userHasLocation && (
+            <p className="settings-helper-text" style={{ marginTop: 12 }}>
+              Add your location in Profile to enable nearby ordering.
+            </p>
+          )}
         </div>
-
+        
         {isAdmin && (
           <div className="settings-card admin-settings-card">
             <div>
@@ -320,6 +341,20 @@ const Settings = () => {
       {notification.open && (
         <MessageBox message={notification.message} type={notification.type} closing={notification.closing} />
       )}
+
+      <ConfirmDialog
+        open={locationPromptOpen}
+        title="Add location"
+        message="Please first add your location in profile details."
+        confirmLabel="Add location"
+        cancelLabel="Cancel"
+        onConfirm={() => {
+          setLocationPromptOpen(false);
+          navigate("/home/profile");
+        }}
+        onCancel={() => setLocationPromptOpen(false)}
+        buttonType="warning"
+      />
     </div>
   );
 };

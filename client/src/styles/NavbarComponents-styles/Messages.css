@@ -10,6 +10,29 @@
     font-family: 'Inter', 'Segoe UI', sans-serif;
 }
 
+.msg-list-skeleton {
+    padding: 10px 12px;
+    display: grid;
+    gap: 12px;
+}
+
+.msg-chat-loading {
+    padding: 20px 18px;
+    display: grid;
+    gap: 12px;
+}
+
+.msg-skeleton {
+    background: linear-gradient(90deg, #f3f7f5 0%, #e8f1ed 50%, #f3f7f5 100%);
+    background-size: 200% 100%;
+    animation: msgSkeleton 1.2s ease-in-out infinite;
+}
+
+@keyframes msgSkeleton {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
 /* ===== LEFT PANEL ===== */
 .msg-left-panel {
     width: 320px;
@@ -1200,6 +1223,18 @@
     height: 18px;
 }
 
+.msg-upload-spinner {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 3px solid rgba(8, 193, 138, 0.25);
+    border-top-color: var(--primary);
+    border-right-color: var(--primary);
+    border-left-color: transparent;
+    animation: msgUploadSpin 0.8s linear infinite;
+    flex-shrink: 0;
+}
+
 /* ===== ANIMATIONS ===== */
 .msg-fade-in {
     animation: fadeSlideIn 200ms ease;
@@ -1214,6 +1249,16 @@
     to {
         opacity: 1;
         transform: translateY(0);
+    }
+}
+
+@keyframes msgUploadSpin {
+    from {
+        transform: rotate(0deg);
+    }
+
+    to {
+        transform: rotate(360deg);
     }
 }
 
@@ -1549,4 +1594,38 @@ html.dark .msg-image-modal-image {
         right: 16px;
         z-index: 140;
     }
+}
+
+/* Keyboard-visible tweaks (applied when Messages adds msg-keyboard-open to <body>) */
+body.msg-keyboard-open {
+    --mobile-nav-height: 0px;
+}
+
+body.msg-keyboard-open .mobile-nav {
+    display: none;
+}
+
+body.msg-keyboard-open .topbar {
+    display: none;
+}
+
+body.msg-keyboard-open .msg-page,
+body.msg-keyboard-open .msg-left-panel,
+body.msg-keyboard-open .msg-right-panel {
+    height: 100vh;
+    min-height: 100vh;
+}
+
+body.msg-keyboard-open .msg-conv-header {
+    top: 0;
+}
+
+body.msg-keyboard-open .msg-input-bar {
+    bottom: 0;
+}
+
+body.msg-keyboard-open .msg-messages-area {
+    height: calc(100vh - var(--msg-input-height));
+    padding-bottom: calc(var(--msg-input-height) + 12px);
+    padding-top: calc(var(--msg-header-height) + 12px);
 }

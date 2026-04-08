@@ -2207,3 +2207,32 @@ html.dark .opps-report-close:hover {
 html.dark .opps-report-menu-item:hover {
     background: var(--surface-danger-soft);
 }
+
+/* Mobile tidy-up for opportunity detail view */
+@media (max-width: 640px) {
+    .opps-details-panel {
+        padding: 18px;
+    }
+
+    .opps-details-header h3 {
+        font-size: 22px;
+        line-height: 1.2;
+    }
+
+    .opps-details-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .opps-details-actions .action-button,
+    .details-edit-btn,
+    .details-delete-btn,
+    .details-location-btn {
+        min-width: 170px;
+        width: 100%;
+    }
+
+    .opps-details-side {
+        gap: 14px;
+    }
+}

@@ -200,38 +200,41 @@ export default function NotificationPanel() {
         }
       }
 
+      const isNgoApp = me && me.role === 'ngo' && n.type === 'application';
+      const clearLater = () => {
+        if (!isNgoApp && !n.read) {
+          Promise.resolve().then(() => markRead(n._id).catch(() => { }));
+        }
+      };
+
       if (resolvedNotification.application) {
         setSelectedNotif(resolvedNotification);
-      }
-
-      // For NGOs, don't automatically clear application notifications just by clicking.
-      // They should clear only when a decision (Accept/Reject) is made or manually cleared.
-      const isNgoApp = me && me.role === 'ngo' && n.type === 'application';
-      if (!isNgoApp && !n.read) {
-        markRead(n._id).catch(() => { });
+        clearLater();
+      } else {
+        clearLater();
       }
     } else {
       // If it's a message notification, navigate to Messages and clear related notifs.
       if (n.type === 'message' && n.referenceId) {
+        const knownConvId = n.conversationId || n._message?.conversationId || n.meta?.conversationId || null;
+        // Navigate first for snappier UX, then clear notifications in background
+        try { window.dispatchEvent(new CustomEvent('notify:close-panel')); } catch (e) { }
+        navigate('/home/messages', { state: { openConversationId: knownConvId, pendingMessageId: n.referenceId } });
+
         (async () => {
           try {
-            // fetch message to obtain conversationId
-            const r = await fetch(`${API_BASE}/api/chat/messages/${n.referenceId}`, { credentials: 'include' });
-            if (r.ok) {
-              const msg = await r.json();
-              const convId = msg.conversationId;
-              // mark this notification read
-              if (!n.read) await markRead(n._id);
-              // clear other notifications for this conversation
-              try {
-                await clearConversationNotifications(queryClient, convId);
-              } catch (e) { }
-              // close notification panel (ask Topbar to hide it), then navigate
-              try { window.dispatchEvent(new CustomEvent('notify:close-panel')); } catch (e) { }
-              navigate('/home/messages', { state: { openConversationId: convId } });
-            } else {
-              // fallback: just mark read
-              if (!n.read) markRead(n._id).catch(() => { });
+            let convId = knownConvId;
+            if (!convId) {
+              const r = await fetch(`${API_BASE}/api/chat/messages/${n.referenceId}`, { credentials: 'include' });
+              if (r.ok) {
+                const msg = await r.json();
+                convId = msg.conversationId || convId;
+              }
+            }
+
+            if (!n.read) await markRead(n._id);
+            if (convId) {
+              try { await clearConversationNotifications(queryClient, convId); } catch (e) { }
             }
           } catch (err) {
             if (!n.read) markRead(n._id).catch(() => { });

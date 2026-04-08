@@ -54,7 +54,10 @@ const clearChatNotifications = async (req, res) => {
     if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
     const { conversationId } = req.body;
-    if (!conversationId) return res.status(400).json({ message: "conversationId required" });
+    // Guard against literal strings like "undefined" or "null"
+    if (!conversationId || (typeof conversationId === 'string' && (conversationId.trim() === '' || conversationId === 'undefined' || conversationId === 'null'))) {
+      return res.status(400).json({ message: "conversationId required" });
+    }
 
     const Message = require('../models/Message');
     // find messages in this conversation

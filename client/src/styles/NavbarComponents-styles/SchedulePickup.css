@@ -880,6 +880,7 @@
   .pickup-details-location-card .action-button,
   .pickup-details-action-bar .action-button {
     width: 100%;
+    min-width: 180px;
   }
 
 }

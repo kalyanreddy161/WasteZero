@@ -175,7 +175,7 @@ exports.sendOTPForUpdate = async (req, res) => {
 		const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
 		// Update only otp fields on the user. Do NOT change user.email here.
-		user.otp = otp;
+		user.otp = otp.otp;
 		user.otpExpiresAt = otpExpiry;
 
 		await user.save();

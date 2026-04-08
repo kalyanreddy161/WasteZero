@@ -11,6 +11,11 @@ import MapPicker from "./MapPicker";
 import ActionButton from "./ActionButton";
 import socket from "../Services/socket";
 import { VolunteerApplicationModal, ApplicationModal } from "./NotificationPanel";
+import {
+  getStoredNearbyPreference,
+  NEARBY_PREF_QUERY_KEY,
+  sortOpportunitiesByPreference,
+} from "../Services/opportunityPreference";
 
 const formatRelativeTime = (iso) => {
   if (!iso) return "";
@@ -279,6 +284,12 @@ const Opportunities = ({ fromDashboard, hideFilter, hideHeader, initialScopeFilt
     refetchOnMount: false,
     refetchOnReconnect: false,
   });
+  const { data: nearbyPref = false } = useQuery({
+    queryKey: NEARBY_PREF_QUERY_KEY,
+    queryFn: () => Promise.resolve(getStoredNearbyPreference()),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
 
   // When opportunities are refetched, also refetch applications to keep embedded opportunity data fresh
   useEffect(() => {
@@ -294,56 +305,11 @@ const Opportunities = ({ fromDashboard, hideFilter, hideHeader, initialScopeFilt
     }
   }, [initialStatusFilter, isAdmin, scopeFilter, statusFilter]);
 
-  // Helper: haversine distance in meters
-  const haversine = (lat1, lon1, lat2, lon2) => {
-    const toRad = (deg) => (deg * Math.PI) / 180;
-    const R = 6371e3; // metres
-    const phi1 = toRad(lat1);
-    const phi2 = toRad(lat2);
-    const deltaPhi = toRad(lat2 - lat1);
-    const deltaLambda = toRad(lon2 - lon1);
-    const a =
-      Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
-      Math.cos(phi1) * Math.cos(phi2) *
-      Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
-  };
-
-  // Compute and cache sorted opportunities using user location. We only recompute
-  // when the raw list changes or the user's location changes. React Query holds
-  // the raw data so we avoid network refetching; server emits will update the cache.
+  // Compute and cache sorted opportunities using user preference and location.
   useEffect(() => {
-    const raw = Array.isArray(fetchedOpportunities) ? fetchedOpportunities.slice() : [];
-    if (!raw || raw.length === 0) {
-      setOpportunities([]);
-      return;
-    }
-
-    const userLat = me && me.location && me.location.coordinates && me.location.coordinates.length === 2 ? me.location.coordinates[1] : null;
-    const userLon = me && me.location && me.location.coordinates && me.location.coordinates.length === 2 ? me.location.coordinates[0] : null;
-
-    if (userLat == null || userLon == null) {
-      // user location not available - keep server ordering
-      setOpportunities(raw);
-      return;
-    }
-
-    // compute distance for each opportunity that has coordinates
-    const withDist = raw.map((o) => {
-      if (o && o.location && o.location.type === 'Point' && Array.isArray(o.location.coordinates) && o.location.coordinates.length >= 2) {
-        const [lat, lon] = o.location.coordinates;
-        try {
-          const d = haversine(userLat, userLon, Number(lat), Number(lon));
-          return { ...o, __distance: d };
-        } catch (e) { return { ...o, __distance: Infinity }; }
-      }
-      return { ...o, __distance: Infinity };
-    });
-
-    withDist.sort((a, b) => (a.__distance || Infinity) - (b.__distance || Infinity));
-    setOpportunities(withDist);
-  }, [fetchedOpportunities, me]);
+    const sorted = sortOpportunitiesByPreference(fetchedOpportunities, me, nearbyPref);
+    setOpportunities(sorted);
+  }, [fetchedOpportunities, me, nearbyPref]);
 
   // When on the opportunities page, hide the outer/main scrollbar and
   // allow the opportunities container to handle scrolling to avoid

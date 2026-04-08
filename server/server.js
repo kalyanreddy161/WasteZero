@@ -197,6 +197,25 @@ io.on("connection", (socket) => {
       } catch (e) { }
     });
 
+    // Respond to client presence sync requests (clients may request after
+    // their listeners are attached). Provide backward-compatible event names.
+    socket.on("presence:sync:request", () => {
+      try {
+        const list = Array.from(onlineUsers.keys());
+        socket.emit("presence:sync", { userIds: list });
+        socket.emit("online-users", list);
+        socket.emit("online_users", list);
+      } catch (e) { /* ignore */ }
+    });
+
+    socket.on("who-is-online", () => {
+      try {
+        const list = Array.from(onlineUsers.keys());
+        socket.emit("online-users", list);
+        socket.emit("presence:sync", { userIds: list });
+      } catch (e) { }
+    });
+
     // Visibility / activity events from client
     socket.on('user_active', () => {
       try { presence.set(String(userId), 'active'); } catch (e) { }
@@ -206,14 +225,32 @@ io.on("connection", (socket) => {
       try { presence.set(String(userId), 'inactive'); } catch (e) { }
     });
 
-    /* ── Track online presence ── */
+    /* ── Track online presence (server-authoritative) ── */
+    // Determine whether this is the first active socket for this user
+    const hadSockets = onlineUsers.has(userId) && onlineUsers.get(userId).size > 0;
     markOnline(userId, socket.id);
+
     // default to active when a socket connects
     try { presence.set(String(userId), 'active'); } catch (e) { }
     console.log(`[socket] connected: user=${userId} socket=${socket.id}`);
 
-    // Broadcast online status to everyone so chat lists can show the green dot
-    io.emit("user-online", { userId });
+    // FULL SYNC: send the full list of currently-online userIds to the newly connected socket
+    try {
+      const list = Array.from(onlineUsers.keys());
+      // New canonical event (server-authoritative full sync)
+      socket.emit("online_users", list);
+      // Backwards-compat: older client code expects these event names/shape
+      socket.emit("online-users", list);
+      socket.emit("presence:sync", { userIds: list });
+
+      // Emit online notifications only when this is the first socket
+      if (!hadSockets) {
+        io.emit("user-online", { userId }); // legacy object form
+        io.emit("user_online", userId); // legacy alternate form
+      }
+    } catch (e) {
+      console.error('[socket] online sync emit error:', e);
+    }
 
     /* ── Deliver any undelivered messages immediately on connect ── */
     (async () => {
@@ -518,13 +555,16 @@ io.on("connection", (socket) => {
        DISCONNECT
     ════════════════════════════════════════════════ */
     socket.on("disconnect", () => {
+      // Remove this socket from the user's set only
       markOffline(userId, socket.id);
       // remove presence flag
       inMessagesUsers.delete(String(userId));
 
+      // If no sockets remain for this user, broadcast offline once
       if (!isOnline(userId)) {
         try { presence.set(String(userId), 'offline'); } catch (e) { }
         io.emit("user-offline", { userId });
+        io.emit("user_offline", userId);
         console.log(`[socket] user offline: ${userId}`);
       }
       console.log(`[socket] disconnected: socket=${socket.id}`);
