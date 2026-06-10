@@ -97,7 +97,7 @@ exports.updateEmail = async (req, res) => {
 
 		// If another completed user already uses this email, reject
 		const existing = await User.findOne({ email });
-		if (existing && existing._id.toString() !== userId && existing.isProfileCompleted) {
+		if (existing && existing._id.toString() !== userId) {
 			return res.status(400).json({ message: "Email already in use" });
 		}
 
